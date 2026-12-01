@@ -194,6 +194,27 @@
   .logout { margin-top:16px; background:transparent; color:#ff8a8a; border:1px solid #4a2326; border-radius:12px; padding:13px 22px; font-family:var(--body); font-size:15px; cursor:pointer; }
   .logout:hover { background:#2a1214; }
 
+  /* Offres d'abonnement */
+  .plans { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin-bottom:48px; }
+  .plan { position:relative; background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:24px 22px; display:flex; flex-direction:column; gap:14px; }
+  .plan.featured { border-color:rgba(198,255,61,.55); box-shadow:0 0 0 1px rgba(198,255,61,.25) inset; }
+  .plan.current { border-color:var(--text); }
+  .plan-tag { position:absolute; top:-11px; left:22px; font-size:12px; font-weight:600; background:var(--accent); color:var(--accent-ink); border-radius:999px; padding:3px 10px; }
+  .plan-name { font-family:var(--display); font-weight:500; font-size:18px; }
+  .plan-price { font-family:var(--display); font-size:36px; font-weight:700; letter-spacing:-.03em; line-height:1; white-space:nowrap; }
+  .plan-price small { font-size:14px; color:var(--muted); font-weight:500; letter-spacing:0; }
+  .plan-limit { color:var(--muted); font-size:15px; }
+  .plan-limit b { color:var(--text); font-weight:600; }
+  .plan-btn { margin-top:auto; min-height:46px; border-radius:12px; border:1px solid var(--line); background:var(--surface-2); color:var(--text); font-family:var(--body); font-size:15px; font-weight:500; cursor:pointer; }
+  .plan-btn:hover:not([disabled]) { border-color:#44444f; }
+  .plan.featured .plan-btn { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  .plan-btn[disabled] { cursor:default; opacity:.7; }
+  .plan-btn[aria-busy="true"] { opacity:.6; cursor:progress; }
+  .plan-note { color:var(--muted); font-size:13px; margin:-32px 0 48px; }
+  .sub-card { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:20px 22px; margin-bottom:16px; }
+  .sub-card b { display:block; font-family:var(--display); font-weight:500; font-size:20px; }
+  .sub-card span { color:var(--muted); font-size:14px; }
+
   @media (max-width:720px) {
     .login-box { grid-template-columns:1fr; max-width:420px; }
     .login-art { padding:24px 24px 22px; gap:18px; }
@@ -298,7 +319,7 @@
   <nav class="nav">
     <a href="#" class="logo"><span class="logo-mark">✦</span>Creative Toolkit</a>
     <div class="nav-right">
-      <div class="quota" id="quota" hidden><span class="q-label">Restants aujourd'hui : </span><b id="quota-left">35</b> / 35</div>
+      <div class="quota" id="quota" hidden><span class="q-label">Restants aujourd'hui : </span><b id="quota-left">35</b> / <span id="quota-limit">35</span></div>
       <button class="account-btn out" id="account-btn" aria-haspopup="true" aria-expanded="false"><span class="acc-label">Se connecter</span></button>
       <div class="menu" id="account-menu" hidden>
         <div class="menu-head"><span class="avatar" id="menu-avatar"></span><div><div class="menu-name" id="menu-name"></div><div class="menu-mail" id="menu-mail"></div></div></div>
@@ -340,6 +361,12 @@
       <div class="acc-card"><div class="k">Total téléchargé</div><div class="v" id="acc-total">0</div></div>
     </div>
 
+    <div class="acc-section" id="abonnement">
+      <div class="section-head"><h2>Abonnement</h2></div>
+      <div class="sub-card"><div><b id="sub-name">Gratuit</b><span id="sub-detail">—</span></div></div>
+      <div class="plans" id="acc-plans"></div>
+    </div>
+
     <div class="acc-section" id="historique">
       <div class="section-head"><h2>Historique</h2><span id="hist-count"></span></div>
       <div id="hist-list"></div>
@@ -371,7 +398,13 @@
   <div class="stats">
     <div class="stat"><strong id="stat-count">0</strong><span>vidéos</span></div>
     <div class="stat"><strong id="stat-cats">0</strong><span>catégories</span></div>
-    <div class="stat"><strong>35</strong><span>téléchargements / jour</span></div>
+    <div class="stat"><strong id="stat-max">35</strong><span>téléchargements / jour max</span></div>
+  </div>
+
+  <div id="offres-block" hidden>
+    <div class="section-head" id="offres"><h2>Offres</h2><span>Paiement mobile money ou carte · 30 jours</span></div>
+    <div class="plans" id="home-plans"></div>
+    <p class="plan-note">Pas d'engagement : chaque paiement couvre 30 jours. Tu peux reprendre une offre à la fin.</p>
   </div>
 
   <div class="section-head" id="catalogue">
@@ -383,14 +416,16 @@
 
   <footer>
     <span>© Creative Toolkit</span>
-    <span>Un compte par adresse IP</span>
+    <span>Un compte par adresse IP · <a href="#offres" style="color:inherit">Offres</a></span>
   </footer>
 </div>
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-  const LIMIT = 35;
+  let LIMIT = 35; // quota du jour de l'utilisateur, envoyé par le serveur selon son offre
+  let plans = [];   // offres lues dans la table plans de Supabase
+  const PENDING_PLAN_KEY = 'creativetoolkit_offre_choisie'; // offre choisie avant la connexion Google
   const INTRO_KEY = 'creativetoolkit_intro_seen';
   const GRADS = ['#c6ff3d,#3dffb0','#7c5cff,#ff5ca8','#ffb23d,#ff5c5c','#3dc2ff,#7c5cff','#ff5ca8,#ffb23d','#3dffb0,#3dc2ff'];
   let videos = [];
@@ -470,6 +505,7 @@
       btn.setAttribute('aria-label', 'Mon compte');
       $('quota').hidden = state.remaining === null;
       $('quota-left').textContent = state.remaining ?? '–';
+      $('quota-limit').textContent = LIMIT;
       const used = state.remaining === null ? 0 : LIMIT - state.remaining;
       const left = LIMIT - used;
 
@@ -478,7 +514,7 @@
       $('menu-name').textContent = p.name;
       $('menu-mail').textContent = p.email;
       $('menu-meter-text').textContent = `${used} / ${LIMIT}`;
-      $('menu-bar').style.width = `${(used / LIMIT) * 100}%`;
+      $('menu-bar').style.width = `${LIMIT ? (used / LIMIT) * 100 : 100}%`;
 
       // Page Mon compte
       const acc = state.account || {};
@@ -487,11 +523,16 @@
       $('acc-mail').textContent = p.email;
       $('acc-since').textContent = acc.member_since ? `Membre depuis le ${fmtDate(acc.member_since)}` : 'Nouveau membre';
       $('ring-left').textContent = left;
-      $('ring-fg').style.strokeDashoffset = `${314.16 * (used / LIMIT)}`;
+      $('ring-fg').style.strokeDashoffset = `${314.16 * (LIMIT ? used / LIMIT : 1)}`;
       $('reset-in').textContent = resetIn();
       $('acc-today').innerHTML = `${used}<small> / ${LIMIT}</small>`;
       $('acc-total').textContent = acc.total ?? 0;
       $('acc-ip').textContent = acc.ip_masked || '—';
+      const cur = plans.find(x => x.id === acc.plan) || { name: 'Gratuit' };
+      $('sub-name').textContent = cur.name;
+      $('sub-detail').textContent = acc.plan_end
+        ? `${LIMIT} téléchargements par jour · actif jusqu'au ${fmtDate(acc.plan_end)}`
+        : `${LIMIT} téléchargement${LIMIT > 1 ? 's' : ''} par jour · sans abonnement`;
       renderHistory();
     } else {
       btn.classList.add('out');
@@ -536,14 +577,14 @@
   /* Navigation : #compte et #historique affichent la page compte */
   function route() {
     const h = location.hash;
-    const wantsAccount = h === '#compte' || h === '#historique';
+    const wantsAccount = h === '#compte' || h === '#historique' || h === '#abonnement';
     const show = wantsAccount && !!state.session;
     $('account-view').hidden = !show;
     $('home-view').hidden = show;
     closeMenu();
     if (wantsAccount && !state.session && state.ready) { openModal(); history.replaceState(null, '', location.pathname); }
     if (show) {
-      if (h === '#historique') $('historique').scrollIntoView();
+      if (h === '#historique' || h === '#abonnement') $(h.slice(1)).scrollIntoView();
       else window.scrollTo(0, 0);
     }
   }
@@ -553,7 +594,7 @@
     state.session = session;
     if (!session) {
       Object.assign(state, { remaining: null, checkedUser: null, account: null, ready: true });
-      renderAccount(); render(); route(); return;
+      renderAccount(); render(); renderPlans(); route(); return;
     }
     if (state.checkedUser === session.user.id) { renderAccount(); return; }
     renderAccount();
@@ -567,9 +608,14 @@
     state.checkedUser = session.user.id;
     state.account = r.body;
     state.remaining = r.body.remaining;
+    LIMIT = r.body.limit ?? LIMIT;
+    if (Array.isArray(r.body.plans) && r.body.plans.length) plans = r.body.plans;
     state.ready = true;
     closeModal();
-    renderAccount(); render(); route();
+    renderAccount(); render(); renderPlans(); route();
+    afterPayment();
+    const pendingPlan = store.get(PENDING_PLAN_KEY);
+    if (pendingPlan) { store.set(PENDING_PLAN_KEY, ''); choosePlan(pendingPlan); }
   }
 
   if (sb) {
@@ -625,6 +671,69 @@
   });
   if (store.get(INTRO_KEY) !== '1') document.getElementById('intro').classList.add('show');
 
+  /* Offres d'abonnement : lues dans Supabase, payées via la fonction checkout */
+  function planCards(where) {
+    const acc = state.account;
+    const current = acc ? acc.plan : null;
+    const paid = plans.filter(p => p.price_xof > 0);
+    const best = paid.length > 1 ? paid[Math.floor(paid.length / 2)].id : (paid[0] || {}).id;
+    return plans.map(p => {
+      const isCur = current === p.id;
+      const free = p.price_xof <= 0;
+      const btn = free
+        ? `<button class="plan-btn" disabled>${isCur ? 'Ton offre actuelle' : 'Inclus avec ton compte'}</button>`
+        : `<button class="plan-btn" data-plan="${esc(p.id)}">${isCur ? 'Prolonger de 30 jours' : 'Choisir ' + esc(p.name)}</button>`;
+      return `<div class="plan ${p.id === best && !isCur ? 'featured' : ''} ${isCur ? 'current' : ''}">
+        ${isCur ? '<span class="plan-tag">Ton offre</span>' : p.id === best ? '<span class="plan-tag">Recommandé</span>' : ''}
+        <div class="plan-name">${esc(p.name)}</div>
+        <div class="plan-price">${free ? '0' : esc(Number(p.price_xof).toLocaleString('fr-FR'))}<small> FCFA / mois</small></div>
+        <div class="plan-limit"><b>${esc(p.daily_limit)}</b> téléchargement${p.daily_limit > 1 ? 's' : ''} par jour</div>
+        ${btn}
+      </div>`;
+    }).join('');
+  }
+  function renderPlans() {
+    $('offres-block').hidden = !plans.length;
+    $('home-plans').innerHTML = planCards('home');
+    $('acc-plans').innerHTML = planCards('account');
+    if (plans.length) $('stat-max').textContent = Math.max(...plans.map(p => p.daily_limit));
+  }
+  async function loadPlans() {
+    if (!sb) return;
+    const { data } = await sb.from('plans').select('id, name, daily_limit, price_xof').eq('active', true).order('sort');
+    if (data && data.length) { plans = data; renderPlans(); }
+  }
+  function showOffers() {
+    if (!plans.length) return;
+    if (!$('account-view').hidden) $('abonnement').scrollIntoView({ behavior: 'smooth' });
+    else $('offres').scrollIntoView({ behavior: 'smooth' });
+  }
+  let paying = false;
+  async function choosePlan(id, b) {
+    if (!state.session) { store.set(PENDING_PLAN_KEY, id); openModal(); return; }
+    if (paying) return;
+    paying = true; if (b) b.setAttribute('aria-busy', 'true');
+    const r = await callFn('checkout', { plan_id: id });
+    paying = false; if (b) b.removeAttribute('aria-busy');
+    if (!r.ok || !r.body.url) { toast(r.body.error || 'Paiement impossible pour le moment.'); return; }
+    toast('Redirection vers la page de paiement…');
+    location.href = r.body.url;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-plan]'); if (b) choosePlan(b.dataset.plan, b);
+  });
+  // Retour de la page de paiement : ?paiement=<id>. Le serveur a déjà vérifié le paiement
+  // auprès du fournisseur dans la fonction account ; on informe l'utilisateur puis on nettoie l'adresse.
+  function afterPayment() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('paiement')) return;
+    const acc = state.account || {};
+    toast(acc.plan && acc.plan !== 'gratuit'
+      ? `Paiement reçu : offre ${(plans.find(p => p.id === acc.plan) || {}).name || ''} active.`
+      : 'Paiement en cours de vérification. Ton offre s\'activera dès sa confirmation.');
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+
   /* Catalogue */
   function renderPills() {
     const cats = [...new Set(videos.map(v => v.category).filter(Boolean))];
@@ -641,7 +750,7 @@
     const q = document.getElementById('search').value.trim().toLowerCase();
     const loggedIn = !!state.session;
     const blocked = loggedIn && state.remaining === 0;
-    const label = !loggedIn ? 'Se connecter pour télécharger' : blocked ? 'Limite atteinte aujourd\'hui' : 'Télécharger';
+    const label = !loggedIn ? 'Se connecter pour télécharger' : blocked ? (LIMIT === 0 ? 'Choisir une offre' : 'Limite atteinte aujourd\'hui') : 'Télécharger';
     const list = videos.filter(v =>
       (!activeCat || v.category === activeCat) &&
       (!q || `${v.title} ${v.description} ${v.category}`.toLowerCase().includes(q)));
@@ -676,13 +785,13 @@
   async function downloadVideo(id, b) {
     const v = videos.find(x => x.id === id); if (!v) return;
     if (!state.session) { openModal(); return; }
-    if (state.remaining === 0) { toast(`Limite de ${LIMIT} téléchargements atteinte pour aujourd'hui.`); return; }
+    if (state.remaining === 0) { toast(LIMIT === 0 ? 'Choisis une offre pour télécharger.' : `Limite de ${LIMIT} téléchargements atteinte pour aujourd'hui. Passe à une offre supérieure pour en avoir plus.`); showOffers(); return; }
     if (downloading) return;
     downloading = true; b.setAttribute('aria-busy', 'true');
     const r = await callFn('download', { video_id: v.id, title: v.title, category: v.category });
     downloading = false; b.removeAttribute('aria-busy');
     if (!r.ok) {
-      if (r.status === 429) state.remaining = 0;
+      if (r.status === 429 || r.status === 402) { state.remaining = 0; showOffers(); }
       toast(r.body.error || 'Téléchargement impossible.');
       if (r.status === 401 || r.status === 403) await sb.auth.signOut();
       renderAccount(); render();
@@ -711,6 +820,7 @@
     try { videos = await (await fetch('data/videos.json')).json(); } catch { videos = []; }
     document.getElementById('stat-count').textContent = videos.length;
     renderAccount(); renderPills(); render();
+    loadPlans();
     if (!sb) { state.ready = true; route(); }
   })();
 </script>

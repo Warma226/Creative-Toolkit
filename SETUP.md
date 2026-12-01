@@ -68,3 +68,63 @@ Pour libérer l'adresse IP d'un utilisateur, supprime sa ligne dans la table `ac
 - **Les fichiers vidéo de `docs/uploads/` restent publics.** Quelqu'un qui connaît le lien direct
   d'un fichier peut le télécharger sans passer par le compteur. Pour l'empêcher, il faudra déplacer
   les vidéos dans Supabase Storage (bucket privé, liens temporaires).
+
+## 7. Activer les abonnements payants (paliers)
+
+Les offres (Gratuit, Basique, Premium…) vivent dans la table `plans` de Supabase. Chaque paiement
+couvre **30 jours**. Le quota du jour de chaque compte dépend de son offre active ; sans offre active,
+c'est le quota de l'offre `gratuit` qui s'applique.
+
+### 7.1 Créer les tables
+**SQL Editor** > **New query** : colle tout `supabase/billing.sql`, puis **Run**.
+Les offres d'exemple sont créées : Gratuit (5/jour), Basique (35/jour, 2 000 FCFA), Premium (100/jour, 5 000 FCFA).
+Modifie-les dans **Table Editor** > `plans` (nom, `daily_limit`, `price_xof`, `sort`, `active`).
+Pour que tout soit payant, mets `daily_limit` = 0 sur la ligne `gratuit`.
+
+> Attention : avant ce changement, tout le monde avait 35 téléchargements par jour. Avec les valeurs
+> d'exemple, les comptes sans abonnement passent à 5 par jour.
+
+### 7.2 Choisir le fournisseur de paiement
+Le code fonctionne avec **FedaPay** ou **CinetPay** (mobile money + carte, en FCFA). Crée un compte
+marchand chez l'un des deux, puis enregistre les secrets dans Supabase
+(**Edge Functions** > **Secrets**, ou `npx supabase secrets set NOM=valeur`) :
+
+| Fournisseur | Secrets à créer |
+|---|---|
+| FedaPay | `PAYMENT_PROVIDER=fedapay`, `FEDAPAY_SECRET_KEY=sk_...`, `FEDAPAY_ENV=sandbox` (puis `live`) |
+| CinetPay | `PAYMENT_PROVIDER=cinetpay`, `CINETPAY_API_KEY=...`, `CINETPAY_SITE_ID=...` |
+| Essai sans argent | `PAYMENT_PROVIDER=test` : chaque paiement est accepté. **Ne jamais laisser en ligne.** |
+
+Ajoute aussi `SITE_URL=https://warma226.github.io/Creative-Toolkit/` (page où l'utilisateur revient après le paiement).
+
+### 7.3 Déployer les deux nouvelles fonctions
+**Sans terminal** : comme à l'étape 5, crée la fonction `checkout` avec `supabase/dashboard/checkout.ts`,
+puis `payment-webhook` avec `supabase/dashboard/payment-webhook.ts`. Pour **payment-webhook uniquement**,
+désactive **Enforce JWT verification** dans ses réglages : le fournisseur de paiement n'a pas de session.
+Redéploie aussi `account` et `download` avec les nouveaux fichiers de `supabase/dashboard/`.
+
+**Avec un terminal** :
+```
+npx supabase functions deploy account
+npx supabase functions deploy download
+npx supabase functions deploy checkout
+npx supabase functions deploy payment-webhook --no-verify-jwt
+```
+
+### 7.4 Brancher la notification de paiement
+- **FedaPay** : tableau de bord > **Webhooks** > nouveau webhook vers
+  `https://xxxx.supabase.co/functions/v1/payment-webhook` (événements `transaction.*`).
+- **CinetPay** : rien à faire, l'adresse est envoyée avec chaque paiement.
+
+Le webhook ne croit jamais le contenu de la notification : il redemande l'état réel du paiement au
+fournisseur avant d'activer l'offre. Si la notification n'arrive pas, la page « Mon compte » refait
+cette vérification à chaque ouverture pendant 48 heures.
+
+### Bon à savoir
+- Changer d'offre en cours de période démarre la nouvelle offre tout de suite pour 30 jours :
+  les jours restants de l'ancienne ne sont pas reportés.
+- Les paiements sont dans la table `payments` (statut `pending`, `paid` ou `failed`), les offres
+  actives dans `subscriptions`. Pour offrir un mois à quelqu'un, ajoute ou modifie sa ligne dans
+  `subscriptions` (`current_period_end`).
+- Les fichiers `supabase/dashboard/*.ts` sont générés : après une modification de `supabase/functions/`,
+  lance `node scripts/build-dashboard.mjs`.

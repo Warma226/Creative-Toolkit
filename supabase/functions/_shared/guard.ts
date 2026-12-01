@@ -1,7 +1,6 @@
 // Vérifications communes : utilisateur connecté + règle « un compte par adresse IP ».
 import { createClient, SupabaseClient, User } from "jsr:@supabase/supabase-js@2";
 
-export const DAILY_LIMIT = 35;
 
 // true  : le compte ne fonctionne que depuis l'adresse IP où il a été créé.
 // false : on empêche seulement de créer deux comptes depuis la même adresse IP.
@@ -52,6 +51,13 @@ export async function guard(req: Request): Promise<GuardOk | GuardErr> {
   }
 
   return { ok: true, user, admin, account: account as Account };
+}
+
+// Quota du jour selon l'abonnement (palier gratuit si aucun abonnement actif). Voir billing.sql.
+export async function dailyLimit(admin: SupabaseClient, userId: string): Promise<number> {
+  const { data, error } = await admin.rpc("user_daily_limit", { p_user: userId });
+  if (error || typeof data !== "number") throw new Error("quota");
+  return data;
 }
 
 export async function usedToday(admin: SupabaseClient, userId: string): Promise<number> {

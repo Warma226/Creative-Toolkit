@@ -1,10 +1,10 @@
 // Version tout-en-un à coller dans Supabase : Edge Functions > Deploy a new function > Via Editor.
 // Nom de la fonction : download
+// Fichier généré par scripts/build-dashboard.mjs : modifier plutôt supabase/functions/.
 
+import { SupabaseClient, User, createClient } from "jsr:@supabase/supabase-js@2";
 // Vérifications communes : utilisateur connecté + règle « un compte par adresse IP ».
-import { createClient, SupabaseClient, User } from "jsr:@supabase/supabase-js@2";
 
-const DAILY_LIMIT = 35;
 
 // true  : le compte ne fonctionne que depuis l'adresse IP où il a été créé.
 // false : on empêche seulement de créer deux comptes depuis la même adresse IP.
@@ -57,6 +57,13 @@ async function guard(req: Request): Promise<GuardOk | GuardErr> {
   return { ok: true, user, admin, account: account as Account };
 }
 
+// Quota du jour selon l'abonnement (palier gratuit si aucun abonnement actif). Voir billing.sql.
+async function dailyLimit(admin: SupabaseClient, userId: string): Promise<number> {
+  const { data, error } = await admin.rpc("user_daily_limit", { p_user: userId });
+  if (error || typeof data !== "number") throw new Error("quota");
+  return data;
+}
+
 async function usedToday(admin: SupabaseClient, userId: string): Promise<number> {
   const day = new Date().toISOString().slice(0, 10);
   const { data } = await admin.from("downloads").select("count").eq("user_id", userId).eq("day", day).maybeSingle();
@@ -79,14 +86,18 @@ Deno.serve(async (req) => {
   const videoId = clean(body.video_id, 100);
   if (!videoId) return json({ error: "Vidéo inconnue." }, 400);
 
-  const { data, error } = await g.admin.rpc("consume_download", { p_user: g.user.id, p_limit: DAILY_LIMIT });
+  let limit: number;
+  try { limit = await dailyLimit(g.admin, g.user.id); } catch { return json({ error: "Erreur serveur. Réessaie." }, 500); }
+  if (limit <= 0) return json({ error: "Ton offre ne comprend pas de téléchargement. Choisis un abonnement.", remaining: 0, code: "no_plan" }, 402);
+
+  const { data, error } = await g.admin.rpc("consume_download", { p_user: g.user.id, p_limit: limit });
   if (error) return json({ error: "Erreur serveur. Réessaie." }, 500);
   if (data === -1) {
-    return json({ error: `Limite de ${DAILY_LIMIT} téléchargements atteinte pour aujourd'hui.`, remaining: 0 }, 429);
+    return json({ error: `Limite de ${limit} téléchargements atteinte pour aujourd'hui.`, remaining: 0, limit }, 429);
   }
 
   const entry = { user_id: g.user.id, video_id: videoId, title: clean(body.title, 200), category: clean(body.category, 100) };
   const { data: logged } = await g.admin.from("download_log").insert(entry).select("video_id, title, category, created_at").single();
 
-  return json({ remaining: data, entry: logged });
+  return json({ remaining: data, limit, entry: logged });
 });

@@ -18,7 +18,10 @@ Aucune dépendance à installer (Node.js 18 ou plus récent suffit).
 - Compté par cookie anonyme, stocké dans `data/quota.json`, remis à zéro chaque jour.
 - Limite modifiable via `DAILY_LIMIT` dans `server.js`.
 
+## Abonnements
+Offres par paliers (quota du jour selon l'offre), paiement mobile money ou carte via FedaPay ou CinetPay.
+Mise en place : voir SETUP.md, étape 7.
+
 ## À prévoir pour la suite
-- Comptes utilisateurs et paiement (abonnement).
 - Stockage et diffusion vidéo externes (Cloudflare R2 + Stream, ou Mux) pour les gros fichiers.
 - Miniatures réelles dans `thumbnail`.
